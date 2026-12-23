@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+/target/
+[Aa][Gg][Ee][Nn][Tt][Ss].md
+
+# Local credentials, traces, and build artifacts
+.env
+.env.*
+!.env.example
+.netrc
+_netrc
+server-token
+*.jsonl
+/dist/

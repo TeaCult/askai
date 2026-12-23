@@ -1,0 +1,109 @@
+name: Native CI
+
+on:
+  push:
+    branches: [main, staging, publication-snapshot]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Test and package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux-x86_64
+            binary: target/release/askai
+          - runner: windows-latest
+            platform: windows-x86_64
+            binary: target/release/askai.exe
+          - runner: macos-15-intel
+            platform: macos-x86_64
+            binary: target/release/askai
+          - runner: macos-latest
+            platform: macos-arm64
+            binary: target/release/askai
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Test native CLI
+        run: cargo test --locked
+      - name: Rust lint check
+        if: matrix.platform == 'linux-x86_64'
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test legacy Python compatibility
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          python -m unittest -q test_askai
+          python -m unittest discover -s tests -p legacy_security.py -q
+      - name: Build release binary
+        run: cargo build --locked --release
+      - name: Package archive and checksum
+        run: python scripts/package.py --platform ${{ matrix.platform }} --binary ${{ matrix.binary }}
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: askai-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  history-scan:
+    name: Scan publication privacy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Enable screenshot OCR
+        run: command -v tesseract || (sudo apt-get update && sudo apt-get install -y tesseract-ocr)
+      - name: Scan candidate files, identities and commit messages
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" == "staging" || "${GITHUB_BASE_REF:-}" == "staging" ]]; then
+            # Staging is private and retains pre-publication ancestry.
+            python scripts/scan_public.py --ref HEAD --snapshot --ocr
+          else
+            python scripts/scan_public.py --ref HEAD --ocr
+          fi
+      - name: Audit Rust dependencies
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/cargo-audit.tgz"
+          curl --fail --location --silent --show-error -o "$archive" https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  $archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/cargo-audit"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/cargo-audit"
+          audit_bin=$(find "$RUNNER_TEMP/cargo-audit" -type f -name cargo-audit -print -quit)
+          "$audit_bin" audit --file Cargo.lock
+
+  draft-release:
+    needs: [native, history-scan]
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "${{ github.ref_name }}" dist/* --verify-tag --draft --generate-notes

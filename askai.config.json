@@ -1,0 +1,30 @@
+{
+  "backend": "agy",
+  "model": "helium",
+  "models": {},
+  "fallbacks": [],
+  "response": "concise",
+  "max_sentences": 5,
+  "web": false,
+  "file_access": "none",
+  "timeout": 180,
+  "verbosity": 0,
+  "color": "auto",
+  "colors": {
+    "info": "purple",
+    "code": "mustard",
+    "answer": "default",
+    "error": "red"
+  },
+  "turns": "oneturn",
+  "session": null,
+  "raw_log": null,
+  "netrc_machine": "askai-api",
+  "os": "auto",
+  "arch": "auto",
+  "shell": "auto",
+  "os_environment_prompt": "",
+  "sticky_prompt": "",
+  "server_api_profiles": [],
+  "server_allow_agent_tools": false
+}
